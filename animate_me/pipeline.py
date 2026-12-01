@@ -10,17 +10,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
-
 from animate_me import AnimateError, __version__
 from animate_me.binaries import find_blender, find_ffmpeg
-from animate_me.bvh import write_bvh
-from animate_me.cleanup import fill_landmarks, stabilize_limb_lengths
-from animate_me.coords import mediapipe_to_blender
-from animate_me.retarget import bone_frames
-from animate_me.root import estimate_root
-from animate_me.skeleton import rest_bones
-from animate_me.smooth import smooth_sequence
+from animate_me.doctor import import_numpy, require_ready
 
 _BLENDER_SCRIPT = Path(__file__).resolve().parent / "blender" / "apply_motion.py"
 
@@ -32,13 +24,21 @@ class RunResult:
     fps: float
     detected_frames: int
     outputs: dict[str, Path]
+    needs_confirmation: bool = False
+    confidence_line: str = ""
+    confirmation_text: str = ""
 
     def summary(self) -> str:
-        lines = [
+        if self.needs_confirmation:
+            return self.confirmation_text
+        lines = []
+        if self.confidence_line:
+            lines.append(self.confidence_line)
+        lines.append(
             f"Animated {self.frames} frames at {self.fps:.0f} fps "
-            f"({self.detected_frames} frames had a detected pose).",
-            "Outputs:",
-        ]
+            f"({self.detected_frames} frames had a detected pose)."
+        )
+        lines.append("Outputs:")
         for name, path in self.outputs.items():
             lines.append(f"  {name}: {path}")
         return "\n".join(lines)
@@ -57,14 +57,34 @@ def run(
     width: int = 640,
     height: int = 360,
     samples: int = 16,
+    min_confidence: float | None = None,
+    force: bool = False,
+    target_rig: str | None = None,
 ) -> RunResult:
+    if render_mode not in {"animation", "still", "none"}:
+        raise AnimateError(f"Unknown render mode: {render_mode}")
+    if min_confidence is not None and not 0.0 <= float(min_confidence) <= 1.0:
+        raise AnimateError("min_confidence must be between 0 and 1.")
+    # Fail before the file is stated or opened, and again if a package import breaks.
+    require_ready(render=render_mode == "animation", blender_bin=blender_bin, model_path=model_path)
+    np = import_numpy()
+    if min_confidence is None:
+        from animate_me.confidence import DEFAULT_MIN_CONFIDENCE
+
+        min_confidence = DEFAULT_MIN_CONFIDENCE
+
     video_path = Path(video)
     if not video_path.is_file():
         raise AnimateError(f"Video not found: {video_path}")
-    if render_mode not in {"animation", "still", "none"}:
-        raise AnimateError(f"Unknown render mode: {render_mode}")
 
+    from animate_me.bvh import write_bvh
+    from animate_me.cleanup import fill_landmarks, stabilize_limb_lengths
+    from animate_me.coords import mediapipe_to_blender
     from animate_me.pose import extract_poses
+    from animate_me.retarget import bone_frames
+    from animate_me.root import estimate_root
+    from animate_me.skeleton import rest_bones
+    from animate_me.smooth import smooth_sequence
 
     sequence = extract_poses(
         video_path,
@@ -143,6 +163,32 @@ def run(
         "motion": motion_path,
         "capture_bvh": capture_path,
     }
+    report = _mapping_report(world, sequence.visibility, target_rig, min_confidence)
+    confidence_path = out / "confidence.json"
+    confidence_path.write_text(json.dumps(_confidence_payload(report), indent=2), encoding="utf-8")
+    outputs["confidence"] = confidence_path
+    _log(report.one_line())
+    if not report.passed and not force:
+        from animate_me.confidence import render_mapping
+
+        mapping_path = out / "mapping.png"
+        render_mapping(report, mapping_path)
+        outputs["mapping"] = mapping_path
+        _log(f"Wrote {mapping_path}")
+        text = report.confirmation_text(out)
+        return RunResult(
+            out_dir=out,
+            frames=len(frames),
+            fps=float(render_fps),
+            detected_frames=detected_count,
+            outputs=outputs,
+            needs_confirmation=True,
+            confidence_line=report.one_line(),
+            confirmation_text=text,
+        )
+    note = report.one_line()
+    if force and not report.passed:
+        note += " Baked because confirmation was forced."
     blender = blender_bin or find_blender()
     if not blender:
         raise AnimateError(
@@ -181,10 +227,12 @@ def run(
         fps=float(render_fps),
         detected_frames=detected_count,
         outputs=outputs,
+        confidence_line=note,
     )
 
 
-def _still_index(frames: list[dict[str, np.ndarray]]) -> int:
+def _still_index(frames: list[dict]) -> int:
+    np = import_numpy()
     scores = []
     for pose in frames:
         left = float(pose["UpperArm.L"][2, 1])
@@ -193,7 +241,7 @@ def _still_index(frames: list[dict[str, np.ndarray]]) -> int:
     return int(np.argmax(scores))
 
 
-def _matrix_json(matrix: np.ndarray) -> list[list[float]]:
+def _matrix_json(matrix) -> list[list[float]]:
     return [[float(matrix[row, column]) for column in range(3)] for row in range(3)]
 
 
@@ -300,6 +348,104 @@ def _run_ffmpeg(command: list[str]) -> None:
     if completed.returncode != 0:
         tail = "\n".join((completed.stderr or "").splitlines()[-20:])
         raise AnimateError(f"ffmpeg failed.\n{tail}")
+
+
+def bake(out_dir, blender_bin: str | None = None) -> RunResult:
+    """Bake a motion.json that was saved by an earlier run. Does not read the video."""
+    out = Path(out_dir)
+    motion_path = out / "motion.json"
+    if not motion_path.is_file():
+        raise AnimateError(
+            f"No saved motion at {motion_path}. Run animate-me on the video first. "
+            "bake does not track the video again."
+        )
+    payload = json.loads(motion_path.read_text(encoding="utf-8"))
+    render = payload.get("render") or {}
+    render_mode = render.get("mode", "animation")
+    require_ready(render=render_mode == "animation", blender_bin=blender_bin)
+    frames = payload.get("frames") or []
+    blender = blender_bin or find_blender()
+    if not blender:
+        raise AnimateError(
+            "Blender was not found. Install Blender 4.0 or newer, or set BLENDER_BIN."
+        )
+    _run_blender(blender, motion_path, out)
+    outputs: dict[str, Path] = {"motion": motion_path}
+    for name, filename in (
+        ("blend", "animate_me.blend"),
+        ("glb", "animate_me.glb"),
+        ("fbx", "animate_me.fbx"),
+        ("bvh", "animate_me.bvh"),
+    ):
+        path = out / filename
+        if path.is_file():
+            outputs[name] = path
+        else:
+            raise AnimateError(f"Blender finished without writing {path.name}. See the Blender log above.")
+    if render_mode == "animation":
+        preview = out / "preview.mp4"
+        gif = out / "preview.gif"
+        still = out / "still.png"
+        _encode_preview(out / "frames", int(payload.get("fps") or 30), preview, gif, still, int(render.get("still_frame") or 1))
+        outputs["preview"] = preview
+        outputs["gif"] = gif
+        outputs["still"] = still
+    elif render_mode == "still":
+        still = out / "still.png"
+        if not still.is_file():
+            raise AnimateError("Blender finished without writing still.png.")
+        outputs["still"] = still
+    return RunResult(
+        out_dir=out,
+        frames=len(frames),
+        fps=float(payload.get("fps") or 0),
+        detected_frames=len(frames),
+        outputs=outputs,
+        confidence_line="Baked the saved motion without tracking the video again.",
+    )
+
+
+def _mapping_report(world, visibility, target_rig: str | None, min_confidence: float):
+    from animate_me.confidence import assess_lengths, measure_source
+    from animate_me.rigs import load_target_rig, mannequin_rig
+
+    lengths, seen, jitter = measure_source(world, visibility)
+    rig = load_target_rig(target_rig) if target_rig else mannequin_rig()
+    return assess_lengths(
+        lengths,
+        rig.lengths,
+        visibility=seen,
+        jitter=jitter,
+        threshold=min_confidence,
+        target_name=rig.name,
+    )
+
+
+def _confidence_payload(report) -> dict:
+    return {
+        "score": report.score,
+        "threshold": report.threshold,
+        "passed": report.passed,
+        "height_ratio": report.height_ratio,
+        "source_height": report.source_height,
+        "target_height": report.target_height,
+        "worst_joint": report.worst_joint,
+        "worst_error": report.worst_error,
+        "target_name": report.target_name,
+        "one_line": report.one_line(),
+        "segments": [
+            {
+                "name": segment.name,
+                "source_length": segment.source_length,
+                "target_length": segment.target_length,
+                "relative_error": segment.relative_error,
+                "visibility": segment.visibility,
+                "jitter": segment.jitter,
+                "status": segment.status,
+            }
+            for segment in report.segments
+        ],
+    }
 
 
 def _log(message: str) -> None:

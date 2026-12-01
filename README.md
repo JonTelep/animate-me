@@ -24,6 +24,25 @@ animate-me doctor
 
 `animate-me doctor` checks Python, MediaPipe, OpenCV, libEGL, ffmpeg, and Blender. Each missing piece is printed with a fix. The pose model (about 9 MB, Apache 2.0) downloads on the first run into `~/.cache/animate-me/`. Set `BLENDER_BIN` if the `blender` executable is not on `PATH`. Set `ANIMATE_ME_MODEL` to skip the download and use a local `.task` file.
 
+## Local web UI
+
+```bash
+make install
+make local
+```
+
+`make local` starts a server on `http://127.0.0.1:8765` and prints that URL. It does not listen on other interfaces. `make test` runs pytest.
+
+The page checks the same dependencies as `animate-me doctor`. Recording stays disabled until they pass, and the install list is shown on the page. Record uses the browser camera. Stop, pick a rig, then animate. The clip is stored under `out/web/` and run through the same pipeline as the MCP tool.
+
+The model menu always includes the built-in mannequin. Extra targets are files in `models/`:
+
+- JSON: `{"name": "Hero", "bones": {"UpperArm.L": 0.3, "UpLeg.L": 0.44, "Torso": 0.5}}`. Lengths are meters. Missing bones keep the mannequin length. Names can also be Mixamo-style, such as `LeftArm`.
+- glTF: `.glb` or `.gltf` whose joint node names match those bones. The joint translation length is the bone length.
+- FBX is not read. Export glTF or write the JSON table.
+
+A low mapping score shows the skeleton image and the mismatch summary, with Approve and bake or Cancel. Approve calls the saved-motion bake, so pose tracking does not run again. When the bake finishes, the page plays `animate_me.glb` in a Three.js viewer (pinned 0.170.0 from the jsDelivr CDN) and links the glTF, FBX, Blender, and BVH downloads.
+
 ## Quick start
 
 ```bash
@@ -63,7 +82,7 @@ Any harness that speaks MCP can start the stdio server:
 animate-me mcp
 ```
 
-It exposes one tool, `animate_video`, with `video_path`, optional `out_dir`, optional `max_seconds`, and optional `no_render`. A client config looks like this:
+It exposes one tool, `animate_video`, with `video_path`, optional `out_dir`, optional `max_seconds`, and optional `no_render`. On startup, and again on every call, the server checks Python 3.10 or newer, Blender (`BLENDER_BIN` or `PATH`), ffmpeg when a preview is requested, the pose model path, and imports of numpy, OpenCV, and MediaPipe (including a missing libEGL). If something is missing, the tool error lists what to install, using the same text as `animate-me doctor`, and the video is not opened. Installing a dependency and calling the tool again works in the same session. `animate-me run` runs those checks before it touches the file. A client config looks like this:
 
 ```json
 {
@@ -91,6 +110,18 @@ A run writes these files into the output directory:
 | `preview.gif` | A smaller GIF of that preview. |
 | `still.png` | The frame where the arms reach highest. |
 | `motion.json` | Per-frame bone orientations. Useful if you want to inspect the solve. |
+
+## Mapping confidence
+
+Before Blender bakes, animate-me scores how well the body in the video matches the target rig. The default rig is the built-in mannequin. Pass `--target-rig` (or MCP `target_rig`) with a `.json`, `.glb`, or `.gltf` file to score against another character. Bone names can match the mannequin (`UpperArm.L`) or common aliases such as `LeftArm`.
+
+The score divides each limb by the person's height and the character's height, so a taller or shorter person is not penalized. A large difference in those proportions lowers the score, and so do weak visibility and jitter. The default threshold is 0.80, which means the weighted proportion error is under about 20 percent and the landmarks are usable. Change it with `--min-confidence`.
+
+At or above the threshold, the bake runs and the tool result includes one line: the score, the height ratio, and the worst joint. Below the threshold, Blender does not run. The command writes `mapping.png` and a text summary, and exits with status 2. Pass `--yes` to bake anyway. After you approve, `animate-me bake OUT_DIR` (or the MCP `bake_animation` tool) uses the saved `motion.json` and does not track the video again.
+
+![Synthetic low confidence map: long arms on the source, mannequin on the right](docs/low-confidence-mapping.png)
+
+Green bones match. Amber bones are stretched or compressed. Red bones are uncertain because tracking was weak.
 
 ## How it works
 

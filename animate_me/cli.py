@@ -36,6 +36,26 @@ def main(argv: list[str] | None = None) -> None:
     run_parser.add_argument("--blender", default=None, help="Blender executable. Overrides BLENDER_BIN.")
     run_parser.add_argument("--no-render", action="store_true", help="Write the files and skip the preview.")
     run_parser.add_argument("--still-only", action="store_true", help="Render one still instead of a video.")
+    run_parser.add_argument(
+        "--min-confidence",
+        type=float,
+        default=None,
+        help="Bake automatically at or above this score. Default 0.80.",
+    )
+    run_parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Bake even when mapping confidence is below the threshold.",
+    )
+    run_parser.add_argument(
+        "--target-rig",
+        default=None,
+        help="Optional .json, .glb, or .gltf rig. Default is the built-in mannequin.",
+    )
+
+    bake_parser = commands.add_parser("bake", help="Bake a saved motion.json without tracking the video again.")
+    bake_parser.add_argument("out", help="Directory that contains motion.json.")
+    bake_parser.add_argument("--blender", default=None, help="Blender executable. Overrides BLENDER_BIN.")
 
     commands.add_parser("doctor", help="Check Blender, ffmpeg, and the Python dependencies.")
 
@@ -66,11 +86,15 @@ def _dispatch(args) -> None:
         serve()
         return
     if args.command == "run":
-        from animate_me.pipeline import run
-
         if args.no_render and args.still_only:
             raise AnimateError("Choose either --no-render or --still-only.")
         mode = "none" if args.no_render else "still" if args.still_only else "animation"
+        from animate_me.doctor import import_numpy, require_ready
+
+        require_ready(render=mode == "animation", blender_bin=args.blender, model_path=args.model)
+        import_numpy()
+        from animate_me.pipeline import run
+
         result = run(
             args.video,
             args.out,
@@ -84,7 +108,19 @@ def _dispatch(args) -> None:
             width=args.width,
             height=args.height,
             samples=args.samples,
+            min_confidence=args.min_confidence,
+            force=args.yes,
+            target_rig=args.target_rig,
         )
+        if result.needs_confirmation:
+            print(result.confirmation_text)
+            raise SystemExit(2)
+        print(result.summary())
+        return
+    if args.command == "bake":
+        from animate_me.pipeline import bake
+
+        result = bake(args.out, blender_bin=args.blender)
         print(result.summary())
         return
     raise AnimateError(f"Unknown command: {args.command}")
