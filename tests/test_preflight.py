@@ -156,6 +156,8 @@ def test_cli_and_pipeline_fail_before_video_io(tmp_path, monkeypatch, capsys):
 
 
 def test_recheck_allows_blender_installed_mid_session(tmp_path, monkeypatch):
+    from animate_me.doctor import Check
+
     video = tmp_path / "missing.mp4"
     seen = {"calls": 0}
 
@@ -165,7 +167,18 @@ def test_recheck_allows_blender_installed_mid_session(tmp_path, monkeypatch):
             return None
         return "blender"
 
+    # Only Blender flips. Other required checks stay green so a laptop without
+    # ffmpeg or libEGL still proves the second call gets past preflight.
     monkeypatch.setattr("animate_me.doctor.find_blender", finder)
+    monkeypatch.setattr("animate_me.doctor._python_check", lambda: Check("Python", True, "3.12.0"))
+    monkeypatch.setattr("animate_me.doctor._module_check", lambda label, module: Check(label, True, "ok"))
+    monkeypatch.setattr("animate_me.doctor._mediapipe_check", lambda: Check("mediapipe", True, "ok"))
+    monkeypatch.setattr("animate_me.doctor._egl_check", lambda: Check("libEGL", True, "ok"))
+    monkeypatch.setattr("animate_me.doctor._ffmpeg_check", lambda **kwargs: Check("ffmpeg", True, "ok"))
+    monkeypatch.setattr(
+        "animate_me.doctor._model_check",
+        lambda *args, **kwargs: Check("pose model", True, "ok", required=False),
+    )
     first = _tool_text(_call(video))
     assert "Blender" in first
 
