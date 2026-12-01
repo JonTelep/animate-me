@@ -9,6 +9,7 @@ Its license is Apache 2.0.
 from __future__ import annotations
 
 import os
+import sys
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from animate_me import AnimateError
+from animate_me.paths import default_model_path
 
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
@@ -35,20 +37,13 @@ class PoseSequence:
     times: np.ndarray
 
 
-def default_model_path() -> Path:
-    override = os.environ.get("ANIMATE_ME_MODEL")
-    if override:
-        return Path(override)
-    return Path.home() / ".cache" / "animate-me" / "pose_landmarker_full.task"
-
-
 def ensure_model(path: Path | None = None) -> Path:
     dest = Path(path) if path else default_model_path()
     if dest.is_file() and dest.stat().st_size > 1_000_000:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     temporary = dest.with_suffix(dest.suffix + ".part")
-    print(f"Downloading the pose model (about 9 MB) to {dest}", flush=True)
+    print(f"Downloading the pose model (about 9 MB) to {dest}", file=sys.stderr, flush=True)
     request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "animate-me/0.1"})
     try:
         with urllib.request.urlopen(request, timeout=120) as response, temporary.open("wb") as handle:

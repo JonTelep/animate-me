@@ -33,6 +33,7 @@ animate-me mcp
 ## Notes for the agent
 
 - Do not invent an API key. The pose model downloads itself on first run.
+- `animate-me run` and `animate_video` check Blender, ffmpeg (when rendering), Python, and the Python packages before opening the video. The error text matches `animate-me doctor`. Install what it names and run the command again.
 - Blender must be on PATH, or set `BLENDER_BIN`.
 - The character is a generated mannequin, not a likeness of the person.
 - In-place motion is more reliable than walking across a room. Say so if the user expects perfect root travel.

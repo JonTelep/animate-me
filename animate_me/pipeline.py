@@ -10,17 +10,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
-
 from animate_me import AnimateError, __version__
 from animate_me.binaries import find_blender, find_ffmpeg
-from animate_me.bvh import write_bvh
-from animate_me.cleanup import fill_landmarks, stabilize_limb_lengths
-from animate_me.coords import mediapipe_to_blender
-from animate_me.retarget import bone_frames
-from animate_me.root import estimate_root
-from animate_me.skeleton import rest_bones
-from animate_me.smooth import smooth_sequence
+from animate_me.doctor import import_numpy, require_ready
 
 _BLENDER_SCRIPT = Path(__file__).resolve().parent / "blender" / "apply_motion.py"
 
@@ -58,13 +50,24 @@ def run(
     height: int = 360,
     samples: int = 16,
 ) -> RunResult:
+    if render_mode not in {"animation", "still", "none"}:
+        raise AnimateError(f"Unknown render mode: {render_mode}")
+    # Fail before the file is stated or opened, and again if a package import breaks.
+    require_ready(render=render_mode == "animation", blender_bin=blender_bin, model_path=model_path)
+    np = import_numpy()
+
     video_path = Path(video)
     if not video_path.is_file():
         raise AnimateError(f"Video not found: {video_path}")
-    if render_mode not in {"animation", "still", "none"}:
-        raise AnimateError(f"Unknown render mode: {render_mode}")
 
+    from animate_me.bvh import write_bvh
+    from animate_me.cleanup import fill_landmarks, stabilize_limb_lengths
+    from animate_me.coords import mediapipe_to_blender
     from animate_me.pose import extract_poses
+    from animate_me.retarget import bone_frames
+    from animate_me.root import estimate_root
+    from animate_me.skeleton import rest_bones
+    from animate_me.smooth import smooth_sequence
 
     sequence = extract_poses(
         video_path,
@@ -184,7 +187,8 @@ def run(
     )
 
 
-def _still_index(frames: list[dict[str, np.ndarray]]) -> int:
+def _still_index(frames: list[dict]) -> int:
+    np = import_numpy()
     scores = []
     for pose in frames:
         left = float(pose["UpperArm.L"][2, 1])
@@ -193,7 +197,7 @@ def _still_index(frames: list[dict[str, np.ndarray]]) -> int:
     return int(np.argmax(scores))
 
 
-def _matrix_json(matrix: np.ndarray) -> list[list[float]]:
+def _matrix_json(matrix) -> list[list[float]]:
     return [[float(matrix[row, column]) for column in range(3)] for row in range(3)]
 
 

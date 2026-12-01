@@ -54,7 +54,7 @@ Also mention `preview.gif` and `still.png` when they were written.
 
 - "Video not found": ask for a real path.
 - "No person was tracked": the body has to stay in frame. Ask for a clearer full-body clip.
-- Blender or ffmpeg missing: show the doctor output and the fix. Do not try to fake the preview.
+- Missing dependency: the error lists what to install, the same text as `animate-me doctor`. The video is not opened. Install it and run again. A check that failed at startup is run again on the next call.
 - The pose model downloads on first run to `~/.cache/animate-me/`. A failed download usually means the network is blocked. `ANIMATE_ME_MODEL` can point at a local `pose_landmarker_full.task`.
 
 ## What not to promise

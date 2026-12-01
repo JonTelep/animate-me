@@ -66,11 +66,15 @@ def _dispatch(args) -> None:
         serve()
         return
     if args.command == "run":
-        from animate_me.pipeline import run
-
         if args.no_render and args.still_only:
             raise AnimateError("Choose either --no-render or --still-only.")
         mode = "none" if args.no_render else "still" if args.still_only else "animation"
+        from animate_me.doctor import import_numpy, require_ready
+
+        require_ready(render=mode == "animation", blender_bin=args.blender, model_path=args.model)
+        import_numpy()
+        from animate_me.pipeline import run
+
         result = run(
             args.video,
             args.out,

@@ -15,6 +15,9 @@ from animate_me import AnimateError, __version__
 
 
 def serve() -> None:
+    # Validate before the first request so a broken install is visible immediately.
+    # Tool calls check again, so installing Blender later in the same session works.
+    _log_dependency_status()
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -34,6 +37,7 @@ def handle(message: dict) -> dict | None:
         return None
     request_id = message.get("id")
     if method == "initialize":
+        _log_dependency_status()
         params = message.get("params") or {}
         return {
             "jsonrpc": "2.0",
@@ -78,6 +82,14 @@ def _animate(arguments: dict) -> str:
     video = arguments.get("video_path")
     if not video:
         raise AnimateError("video_path is required.")
+    # Re-check on every call. Do this before importing the pipeline so a missing
+    # numpy becomes the doctor message instead of ModuleNotFoundError, and before
+    # the video path is opened.
+    from animate_me.doctor import import_numpy, require_ready
+
+    render = not bool(arguments.get("no_render"))
+    require_ready(render=render)
+    import_numpy()
     from animate_me.pipeline import run
 
     result = run(
@@ -124,6 +136,17 @@ def _tool_error(request_id, message: str) -> dict:
         "id": request_id,
         "result": {"content": [{"type": "text", "text": message}], "isError": True},
     }
+
+
+def _log_dependency_status() -> None:
+    from animate_me.doctor import collect_checks, failure_message
+
+    checks = collect_checks(render=True)
+    failed = [check for check in checks if check.required and not check.ok]
+    if failed:
+        print(failure_message(checks), file=sys.stderr, flush=True)
+    else:
+        print("animate-me dependencies are ready.", file=sys.stderr, flush=True)
 
 
 def _emit(payload: dict) -> None:

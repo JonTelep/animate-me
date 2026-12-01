@@ -63,7 +63,7 @@ Any harness that speaks MCP can start the stdio server:
 animate-me mcp
 ```
 
-It exposes one tool, `animate_video`, with `video_path`, optional `out_dir`, optional `max_seconds`, and optional `no_render`. A client config looks like this:
+It exposes one tool, `animate_video`, with `video_path`, optional `out_dir`, optional `max_seconds`, and optional `no_render`. On startup, and again on every call, the server checks Python 3.10 or newer, Blender (`BLENDER_BIN` or `PATH`), ffmpeg when a preview is requested, the pose model path, and imports of numpy, OpenCV, and MediaPipe (including a missing libEGL). If something is missing, the tool error lists what to install, using the same text as `animate-me doctor`, and the video is not opened. Installing a dependency and calling the tool again works in the same session. `animate-me run` runs those checks before it touches the file. A client config looks like this:
 
 ```json
 {
