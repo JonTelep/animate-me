@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "animate-me"
+version = "0.1.0"
+description = "Turn a video of a person into a rigged 3D character animation in Blender."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{name = "Jon Telep"}]
+dependencies = [
+    "numpy>=1.24",
+    "opencv-python-headless>=4.8",
+    "mediapipe>=0.10.14",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4"]
+
+[project.scripts]
+animate-me = "animate_me.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["animate_me*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
