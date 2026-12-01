@@ -17,7 +17,7 @@ def test_initialize_and_list_tools(capsys):
     assert init["result"]["protocolVersion"] == "2024-11-05"
     listed = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     names = [tool["name"] for tool in listed["result"]["tools"]]
-    assert names == ["animate_video"]
+    assert names == ["animate_video", "bake_animation"]
 
 
 def test_notifications_have_no_response():

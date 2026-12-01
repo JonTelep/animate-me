@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 from animate_me import AnimateError, __version__
 
@@ -51,15 +52,15 @@ def handle(message: dict) -> dict | None:
     if method == "ping":
         return {"jsonrpc": "2.0", "id": request_id, "result": {}}
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": request_id, "result": {"tools": [_tool_schema()]}}
+        return {"jsonrpc": "2.0", "id": request_id, "result": {"tools": [_animate_schema(), _bake_schema()]}}
     if method == "tools/call":
         params = message.get("params") or {}
         name = params.get("name")
         arguments = params.get("arguments") or {}
-        if name != "animate_video":
+        if name not in {"animate_video", "bake_animation"}:
             return _tool_error(request_id, f"Unknown tool: {name}")
         try:
-            text = _animate(arguments)
+            content = _animate(arguments) if name == "animate_video" else _bake(arguments)
         except AnimateError as exc:
             return _tool_error(request_id, str(exc))
         except Exception as exc:  # noqa: BLE001 - surface unexpected failures to the caller
@@ -67,7 +68,7 @@ def handle(message: dict) -> dict | None:
         return {
             "jsonrpc": "2.0",
             "id": request_id,
-            "result": {"content": [{"type": "text", "text": text}], "isError": False},
+            "result": {"content": content, "isError": False},
         }
     if request_id is None:
         return None
@@ -78,7 +79,7 @@ def handle(message: dict) -> dict | None:
     }
 
 
-def _animate(arguments: dict) -> str:
+def _animate(arguments: dict) -> list[dict]:
     video = arguments.get("video_path")
     if not video:
         raise AnimateError("video_path is required.")
@@ -97,16 +98,52 @@ def _animate(arguments: dict) -> str:
         arguments.get("out_dir") or "out/animate-me",
         max_seconds=float(arguments.get("max_seconds") or 0.0),
         render_mode="none" if arguments.get("no_render") else "animation",
+        min_confidence=_optional_float(arguments.get("min_confidence")),
+        force=bool(arguments.get("force") or arguments.get("confirm")),
+        target_rig=arguments.get("target_rig") or None,
     )
-    return result.summary()
+    return _content_for_result(result)
 
 
-def _tool_schema() -> dict:
+def _bake(arguments: dict) -> list[dict]:
+    out_dir = arguments.get("out_dir")
+    if not out_dir:
+        raise AnimateError("out_dir is required. Use the directory from the animate_video call.")
+    from animate_me.pipeline import bake
+
+    result = bake(out_dir, blender_bin=arguments.get("blender") or None)
+    return [{"type": "text", "text": result.summary()}]
+
+
+def _content_for_result(result) -> list[dict]:
+    if not result.needs_confirmation:
+        return [{"type": "text", "text": result.summary()}]
+    import base64
+
+    png_path = result.outputs.get("mapping")
+    if png_path is None or not Path(png_path).is_file():
+        return [{"type": "text", "text": result.confirmation_text}]
+    encoded = base64.standard_b64encode(Path(png_path).read_bytes()).decode("ascii")
+    return [
+        {"type": "text", "text": result.confirmation_text},
+        {"type": "image", "data": encoded, "mimeType": "image/png"},
+    ]
+
+
+def _optional_float(value):
+    if value is None:
+        return None
+    return float(value)
+
+
+def _animate_schema() -> dict:
     return {
         "name": "animate_video",
         "description": (
             "Turn a video of a person into a rigged 3D character animation. "
-            "Writes a Blender file, glTF and FBX exports, a BVH, and a preview mp4."
+            "Scores how well the body maps onto the target rig before Blender bakes. "
+            "High confidence bakes immediately. Low confidence returns a mapping image "
+            "and does not bake until bake_animation is called."
         ),
         "inputSchema": {
             "type": "object",
@@ -124,8 +161,48 @@ def _tool_schema() -> dict:
                     "type": "boolean",
                     "description": "Skip the preview render and still write the 3D files.",
                 },
+                "min_confidence": {
+                    "type": "number",
+                    "description": "Auto-bake at or above this score. Default 0.80.",
+                },
+                "force": {
+                    "type": "boolean",
+                    "description": "Bake even when confidence is below the threshold.",
+                },
+                "confirm": {
+                    "type": "boolean",
+                    "description": "Same as force. Bake even when confidence is low.",
+                },
+                "target_rig": {
+                    "type": "string",
+                    "description": "Optional .json, .glb, or .gltf rig. Default is the built-in mannequin.",
+                },
             },
             "required": ["video_path"],
+        },
+    }
+
+
+def _bake_schema() -> dict:
+    return {
+        "name": "bake_animation",
+        "description": (
+            "Bake a motion that animate_video already saved. Does not track the video again. "
+            "Use this after the user approves a low-confidence mapping."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "out_dir": {
+                    "type": "string",
+                    "description": "Directory that contains motion.json from animate_video.",
+                },
+                "blender": {
+                    "type": "string",
+                    "description": "Optional Blender executable.",
+                },
+            },
+            "required": ["out_dir"],
         },
     }
 

@@ -92,6 +92,18 @@ A run writes these files into the output directory:
 | `still.png` | The frame where the arms reach highest. |
 | `motion.json` | Per-frame bone orientations. Useful if you want to inspect the solve. |
 
+## Mapping confidence
+
+Before Blender bakes, animate-me scores how well the body in the video matches the target rig. The default rig is the built-in mannequin. Pass `--target-rig` (or MCP `target_rig`) with a `.json`, `.glb`, or `.gltf` file to score against another character. Bone names can match the mannequin (`UpperArm.L`) or common aliases such as `LeftArm`.
+
+The score divides each limb by the person's height and the character's height, so a taller or shorter person is not penalized. A large difference in those proportions lowers the score, and so do weak visibility and jitter. The default threshold is 0.80, which means the weighted proportion error is under about 20 percent and the landmarks are usable. Change it with `--min-confidence`.
+
+At or above the threshold, the bake runs and the tool result includes one line: the score, the height ratio, and the worst joint. Below the threshold, Blender does not run. The command writes `mapping.png` and a text summary, and exits with status 2. Pass `--yes` to bake anyway. After you approve, `animate-me bake OUT_DIR` (or the MCP `bake_animation` tool) uses the saved `motion.json` and does not track the video again.
+
+![Synthetic low confidence map: long arms on the source, mannequin on the right](docs/low-confidence-mapping.png)
+
+Green bones match. Amber bones are stretched or compressed. Red bones are uncertain because tracking was weak.
+
 ## How it works
 
 1. MediaPipe Pose Landmarker (the full BlazePose model, float16) runs locally on each frame and returns 33 world landmarks in meters. No API key and no GPU are required.
