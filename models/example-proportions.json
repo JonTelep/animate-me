@@ -1,0 +1,14 @@
+{
+  "name": "Example proportion table",
+  "bones": {
+    "UpperArm.L": 0.3,
+    "UpperArm.R": 0.3,
+    "ForeArm.L": 0.26,
+    "ForeArm.R": 0.26,
+    "UpLeg.L": 0.44,
+    "UpLeg.R": 0.44,
+    "Leg.L": 0.42,
+    "Leg.R": 0.42,
+    "Torso": 0.5
+  }
+}

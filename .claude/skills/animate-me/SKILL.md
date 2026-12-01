@@ -18,7 +18,7 @@ source .venv/bin/activate
 pip install -e .
 ```
 
-3. Run `animate-me doctor`. Apply the printed fix for anything that fails. Blender 4.0+, ffmpeg, and `libegl1` are the usual gaps.
+3. Run `animate-me doctor`. Apply the printed fix for anything that fails. Blender 4.0+, ffmpeg, and `libegl1` are the usual gaps. For the browser UI, run `make local` and open the printed `http://127.0.0.1:8765` URL. Recording is disabled until that same check passes. If the page asks to approve a low-confidence mapping, show the image and wait for the user. Do not click Approve for them.
 4. Run the clip the user named:
 
 ```bash

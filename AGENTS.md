@@ -20,7 +20,10 @@ animate-me fetch-sample --out examples/sample.mp4
 animate-me run ./clip.mp4 --out out/run
 animate-me bake out/run
 animate-me mcp
+make local
 ```
+
+`make local` serves the browser UI at http://127.0.0.1:8765. It is local only. Recording stays off until the dependency check passes. A low confidence score is shown in the page. Do not approve the bake for the user. Tell them what the mapping image says and wait.
 
 `animate-me mcp` serves `animate_video` and `bake_animation` over stdio. `animate_video` arguments: `video_path` (required), `out_dir`, `max_seconds`, `no_render`, `min_confidence`, `force` or `confirm`, `target_rig`. A low score returns text and a PNG and does not bake. Show that image and ask. `bake_animation` takes `out_dir` from that call and does not track the video again.
 

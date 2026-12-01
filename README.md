@@ -24,6 +24,25 @@ animate-me doctor
 
 `animate-me doctor` checks Python, MediaPipe, OpenCV, libEGL, ffmpeg, and Blender. Each missing piece is printed with a fix. The pose model (about 9 MB, Apache 2.0) downloads on the first run into `~/.cache/animate-me/`. Set `BLENDER_BIN` if the `blender` executable is not on `PATH`. Set `ANIMATE_ME_MODEL` to skip the download and use a local `.task` file.
 
+## Local web UI
+
+```bash
+make install
+make local
+```
+
+`make local` starts a server on `http://127.0.0.1:8765` and prints that URL. It does not listen on other interfaces. `make test` runs pytest.
+
+The page checks the same dependencies as `animate-me doctor`. Recording stays disabled until they pass, and the install list is shown on the page. Record uses the browser camera. Stop, pick a rig, then animate. The clip is stored under `out/web/` and run through the same pipeline as the MCP tool.
+
+The model menu always includes the built-in mannequin. Extra targets are files in `models/`:
+
+- JSON: `{"name": "Hero", "bones": {"UpperArm.L": 0.3, "UpLeg.L": 0.44, "Torso": 0.5}}`. Lengths are meters. Missing bones keep the mannequin length. Names can also be Mixamo-style, such as `LeftArm`.
+- glTF: `.glb` or `.gltf` whose joint node names match those bones. The joint translation length is the bone length.
+- FBX is not read. Export glTF or write the JSON table.
+
+A low mapping score shows the skeleton image and the mismatch summary, with Approve and bake or Cancel. Approve calls the saved-motion bake, so pose tracking does not run again. When the bake finishes, the page plays `animate_me.glb` in a Three.js viewer (pinned 0.170.0 from the jsDelivr CDN) and links the glTF, FBX, Blender, and BVH downloads.
+
 ## Quick start
 
 ```bash
